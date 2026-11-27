@@ -1,12 +1,68 @@
 # AI Usage Widget
 
+![C#](https://img.shields.io/badge/C%23-512BD4?style=flat-square&logo=dotnet&logoColor=white)
+![WinUI 3](https://img.shields.io/badge/WinUI%203-0078D4?style=flat-square)
+![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11-0078D4?style=flat-square)
+![Claude Code](https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white)
+![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-v1.0.10-0078D4?style=flat-square)
+
 Claude Code / Codex CLI의 **5시간·주간 한도 사용률**을 Windows 트레이 아이콘과 항상 위에 떠 있는 작은 창(PiP)으로 표시합니다. (Windows 10/11 전용, 비공식 도구)
 
 > **[Microsoft Store](https://apps.microsoft.com/detail/9NN9GN3KMSWN)에 배포되는 C#/WinUI 3 앱(v1.0.10, `UsageWidget/`)입니다.** 이전 Python 버전은 [`python-legacy`](https://github.com/do-gongil/ai-usage-widget/tree/python-legacy) 태그에 남아 있습니다(더 이상 관리하지 않음).
 
+## Demo
+
 | PiP 창 | 미니 모드 |
 |---|---|
 | ![PiP 창](docs/widget.png) | ![미니 모드](docs/widget-mini.png) |
+
+## 데이터 흐름
+
+`UsageWidget/App.xaml.cs` 의 조회 루프 기준입니다. Claude Code 가 statusLine 으로 넘긴 값이 최근 5분 안에 있으면 API 를 부르지 않습니다.
+
+```mermaid
+flowchart LR
+    CC["Claude Code<br/>statusLine"] -->|"rate_limits JSON"| LIVE["~/.claude/claude-live.json<br/>(ClaudeLink)"]
+    LIVE -->|"FileSystemWatcher<br/>1초 디바운스"| WAKE["조회 루프 깨움<br/>LoopAsync"]
+    CODEX["~/.codex/sessions<br/>최신 *.jsonl"] -->|"FileSystemWatcher"| WAKE
+    TIMER["Interval 5분 (300~86400초)<br/>또는 리셋 시각"] --> WAKE
+    WAKE --> REF["RefreshAsync"]
+    REF --> CL{"ClaudeAsync"}
+    CL -->|"live 값이 5분 이내"| USAGE
+    CL -->|"ShouldFetch 통과"| API["FetchClaudeAsync<br/>.credentials.json OAuth 토큰<br/>api.anthropic.com/api/oauth/usage"]
+    API -->|"429"| BO["RetryDelay<br/>Retry-After 또는 120초부터 2배, 최대 600초"]
+    BO -.->|"backoffUntil"| CL
+    API -->|"성공"| USAGE["Usage<br/>5시간 · 주간 %"]
+    REF -->|"Codex 켜짐"| RC["ReadCodex<br/>jsonl rate_limits"] --> USAGE
+    USAGE -->|"성공 시"| LAST[("last.json<br/>SaveLast")]
+    LAST -.->|"시작 시 LoadLast<br/>조회 실패 땐 직전 값"| DRAW
+    USAGE --> DRAW["Draw"]
+    DRAW --> TRAY["트레이 아이콘<br/>RenderIcon + 툴팁"]
+    DRAW --> PIP["PiP 창<br/>MainWindow.Update"]
+```
+
+## Folder structure
+
+```
+ai-usage-widget/
+├── UsageWidget/                  C#/WinUI 3 앱 (Store 버전, MSIX)
+│   ├── App.xaml(.cs)             진입점: 트레이 메뉴 · 조회 루프 · 파일 감시 · 아이콘 렌더링 · 단일 인스턴스
+│   ├── MainWindow.xaml(.cs)      PiP 창: 사용률 막대 · 미니 모드 · Ctrl+Alt+U 단축키
+│   ├── UsageService.cs           토큰 읽기 · usage API 조회 · 429 백오프 · Codex jsonl 파싱
+│   ├── ClaudeLink.cs             Claude Code statusLine 연동 · claude-live.json 읽기
+│   ├── Settings.cs               config.json · last.json 읽기/쓰기
+│   ├── TransparentBackdrop.cs    창 배경 투명 처리
+│   ├── WindowTransparency.cs     창 투명도 적용
+│   ├── Package.appxmanifest      MSIX 매니페스트
+│   ├── UsageWidget.csproj, app.manifest
+│   └── Assets/                   앱 아이콘 · MSIX 로고 (5개)
+├── UsageWidget.Tests/            C# 단위 테스트 (UsageService · ClaudeLink)
+├── tools/make_icon.py            앱 아이콘·MSIX 로고 생성 (Python + Pillow)
+├── build_store.bat               Store용 MSIX 빌드
+├── docs/                         위젯 스크린샷 · privacy · release-checklist · store-listing
+├── .github/workflows/ci.yml      CI
+└── LICENSE
+```
 
 ## 기능
 
@@ -58,15 +114,6 @@ Claude Code / Codex CLI의 **5시간·주간 한도 사용률**을 Windows 트�
 - Codex 값은 **Codex를 마지막으로 사용한 시점** 기준입니다.
 - API 키(Console 과금) 사용자에게는 5시간·주간 한도가 없어 표시할 값이 없습니다.
 - 이 도구는 Anthropic·OpenAI와 무관한 비공식 도구입니다.
-
-## 구조
-
-```
-UsageWidget/          C#/WinUI 3 앱 (Store 버전, MSIX)
-UsageWidget.Tests/    C# 단위 테스트
-build_store.bat       Store용 MSIX 빌드
-tools/make_icon.py    앱 아이콘·MSIX 로고 생성 (Python + Pillow)
-```
 
 ## 테스트
 
