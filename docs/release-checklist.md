@@ -6,7 +6,7 @@
 
 - [ ] `UsageWidget/UsageWidget.csproj` → `<Version>X.Y.Z</Version>`
 - [ ] `UsageWidget/Package.appxmanifest` → `<Identity ... Version="X.Y.Z.0" />` (Store는 이전 제출보다 큰 버전만 받음)
-- [ ] `README.md` 첫 안내문의 `(vX.Y.Z, ...)`
+- [ ] `README.md`·`README.ko.md` 첫 안내문의 `(vX.Y.Z, ...)`
 
 ## 2. 테스트
 

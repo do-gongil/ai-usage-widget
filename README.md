@@ -6,116 +6,118 @@
 ![Claude Code](https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white)
 ![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-v1.0.10-0078D4?style=flat-square)
 
-Claude Code / Codex CLI의 **5시간·주간 한도 사용률**을 Windows 트레이 아이콘과 항상 위에 떠 있는 작은 창(PiP)으로 표시합니다. (Windows 10/11 전용, 비공식 도구)
+English · [한국어](README.ko.md)
 
-> **[Microsoft Store](https://apps.microsoft.com/detail/9NN9GN3KMSWN)에 배포되는 C#/WinUI 3 앱(v1.0.10, `UsageWidget/`)입니다.** 이전 Python 버전은 [`python-legacy`](https://github.com/do-gongil/ai-usage-widget/tree/python-legacy) 태그에 남아 있습니다(더 이상 관리하지 않음).
+Shows the **5-hour and weekly limit usage** of Claude Code / Codex CLI as a Windows tray icon and a small always-on-top window (PiP). (Windows 10/11 only, unofficial tool)
+
+> **A C#/WinUI 3 app distributed on the [Microsoft Store](https://apps.microsoft.com/detail/9NN9GN3KMSWN) (v1.0.10, `UsageWidget/`).** The earlier Python version remains under the [`python-legacy`](https://github.com/do-gongil/ai-usage-widget/tree/python-legacy) tag (no longer maintained).
 
 ## Demo
 
-| PiP 창 | 미니 모드 |
+| PiP window | Mini mode |
 |---|---|
-| ![PiP 창](docs/widget.png) | ![미니 모드](docs/widget-mini.png) |
+| ![PiP window](docs/widget.png) | ![Mini mode](docs/widget-mini.png) |
 
-## 데이터 흐름
+## Data flow
 
-`UsageWidget/App.xaml.cs` 의 조회 루프 기준입니다. Claude Code 가 statusLine 으로 넘긴 값이 최근 5분 안에 있으면 API 를 부르지 않습니다.
+Based on the fetch loop in `UsageWidget/App.xaml.cs`. If a value passed by Claude Code through statusLine is less than 5 minutes old, the API is not called.
 
 ```mermaid
 flowchart LR
     CC["Claude Code<br/>statusLine"] -->|"rate_limits JSON"| LIVE["~/.claude/claude-live.json<br/>(ClaudeLink)"]
-    LIVE -->|"FileSystemWatcher<br/>1초 디바운스"| WAKE["조회 루프 깨움<br/>LoopAsync"]
-    CODEX["~/.codex/sessions<br/>최신 *.jsonl"] -->|"FileSystemWatcher"| WAKE
-    TIMER["Interval 5분 (300~86400초)<br/>또는 리셋 시각"] --> WAKE
+    LIVE -->|"FileSystemWatcher<br/>1 s debounce"| WAKE["wake fetch loop<br/>LoopAsync"]
+    CODEX["~/.codex/sessions<br/>latest *.jsonl"] -->|"FileSystemWatcher"| WAKE
+    TIMER["Interval 5 min (300~86400 s)<br/>or reset time"] --> WAKE
     WAKE --> REF["RefreshAsync"]
     REF --> CL{"ClaudeAsync"}
-    CL -->|"live 값이 5분 이내"| USAGE
-    CL -->|"ShouldFetch 통과"| API["FetchClaudeAsync<br/>.credentials.json OAuth 토큰<br/>api.anthropic.com/api/oauth/usage"]
-    API -->|"429"| BO["RetryDelay<br/>Retry-After 또는 120초부터 2배, 최대 600초"]
+    CL -->|"live value within 5 min"| USAGE
+    CL -->|"ShouldFetch passes"| API["FetchClaudeAsync<br/>.credentials.json OAuth token<br/>api.anthropic.com/api/oauth/usage"]
+    API -->|"429"| BO["RetryDelay<br/>Retry-After, or doubling from 120 s up to 600 s"]
     BO -.->|"backoffUntil"| CL
-    API -->|"성공"| USAGE["Usage<br/>5시간 · 주간 %"]
-    REF -->|"Codex 켜짐"| RC["ReadCodex<br/>jsonl rate_limits"] --> USAGE
-    USAGE -->|"성공 시"| LAST[("last.json<br/>SaveLast")]
-    LAST -.->|"시작 시 LoadLast<br/>조회 실패 땐 직전 값"| DRAW
+    API -->|"success"| USAGE["Usage<br/>5-hour · weekly %"]
+    REF -->|"Codex enabled"| RC["ReadCodex<br/>jsonl rate_limits"] --> USAGE
+    USAGE -->|"on success"| LAST[("last.json<br/>SaveLast")]
+    LAST -.->|"LoadLast at startup<br/>previous value if fetch fails"| DRAW
     USAGE --> DRAW["Draw"]
-    DRAW --> TRAY["트레이 아이콘<br/>RenderIcon + 툴팁"]
-    DRAW --> PIP["PiP 창<br/>MainWindow.Update"]
+    DRAW --> TRAY["tray icon<br/>RenderIcon + tooltip"]
+    DRAW --> PIP["PiP window<br/>MainWindow.Update"]
 ```
 
 ## Folder structure
 
 ```
 ai-usage-widget/
-├── UsageWidget/                  C#/WinUI 3 앱 (Store 버전, MSIX)
-│   ├── App.xaml(.cs)             진입점: 트레이 메뉴 · 조회 루프 · 파일 감시 · 아이콘 렌더링 · 단일 인스턴스
-│   ├── MainWindow.xaml(.cs)      PiP 창: 사용률 막대 · 미니 모드 · Ctrl+Alt+U 단축키
-│   ├── UsageService.cs           토큰 읽기 · usage API 조회 · 429 백오프 · Codex jsonl 파싱
-│   ├── ClaudeLink.cs             Claude Code statusLine 연동 · claude-live.json 읽기
-│   ├── Settings.cs               config.json · last.json 읽기/쓰기
-│   ├── TransparentBackdrop.cs    창 배경 투명 처리
-│   ├── WindowTransparency.cs     창 투명도 적용
-│   ├── Package.appxmanifest      MSIX 매니페스트
+├── UsageWidget/                  C#/WinUI 3 app (Store version, MSIX)
+│   ├── App.xaml(.cs)             entry point: tray menu · fetch loop · file watching · icon rendering · single instance
+│   ├── MainWindow.xaml(.cs)      PiP window: usage bars · mini mode · Ctrl+Alt+U hotkey
+│   ├── UsageService.cs           token reading · usage API fetch · 429 backoff · Codex jsonl parsing
+│   ├── ClaudeLink.cs             Claude Code statusLine integration · reading claude-live.json
+│   ├── Settings.cs               reading/writing config.json · last.json
+│   ├── TransparentBackdrop.cs    transparent window background
+│   ├── WindowTransparency.cs     applies window opacity
+│   ├── Package.appxmanifest      MSIX manifest
 │   ├── UsageWidget.csproj, app.manifest
-│   └── Assets/                   앱 아이콘 · MSIX 로고 (5개)
-├── UsageWidget.Tests/            C# 단위 테스트 (UsageService · ClaudeLink)
-├── tools/make_icon.py            앱 아이콘·MSIX 로고 생성 (Python + Pillow)
-├── build_store.bat               Store용 MSIX 빌드
-├── docs/                         위젯 스크린샷 · privacy · release-checklist · store-listing
+│   └── Assets/                   app icon · MSIX logos (5)
+├── UsageWidget.Tests/            C# unit tests (UsageService · ClaudeLink)
+├── tools/make_icon.py            generates the app icon and MSIX logos (Python + Pillow)
+├── build_store.bat               MSIX build for the Store
+├── docs/                         widget screenshots · privacy · release-checklist · store-listing
 ├── .github/workflows/ci.yml      CI
 └── LICENSE
 ```
 
-## 기능
+## Features
 
-**트레이 아이콘**
-- 숫자: Claude 사용률 (Claude를 끄면 Codex). 좌측 상단 뱃지 `5`(5시간) / `W`(주간)
-- 색: 초록 < 60% · 주황 60–79% · 빨강 ≥ 80% · 한도 소진 `!` · 회색 = 조회 실패(직전 값 표시, 없으면 `?`)
-- 마우스 오버: 5시간/주간 %, 리셋 시각, 마지막 갱신 시각
-- 좌클릭: PiP 보이기/숨기기
-- 우클릭: Claude / Codex 선택, Claude Code 즉시 반영, PiP 보기, 아이콘 5시간·주간 전환, 지금 새로고침, 시작 시 실행, 종료
+**Tray icon**
+- Number: Claude usage (Codex if Claude is turned off). Top-left badge `5` (5-hour) / `W` (weekly)
+- Color: green < 60% · orange 60–79% · red ≥ 80% · limit exhausted `!` · gray = fetch failed (shows the previous value, or `?` if there is none)
+- Hover: 5-hour/weekly %, reset time, last update time
+- Left click: show/hide the PiP
+- Right click: select Claude / Codex, Claude Code live sync, show PiP, switch the icon between 5-hour and weekly, refresh now, run at startup, quit
 
-**PiP 창**
-- 5시간·주간 사용률 막대와 리셋 시각. 빈 곳을 끌어 옮기고, 오른쪽 아래 `◢`로 크기를 조절합니다.
-- 상단: ⟳ 새로고침 · 갱신 시각 · ⚙ 설정(항상 위, 창 색상, 투명도 30–100%) · — 미니 모드 · ✕ 숨기기(종료는 트레이에서)
-- **미니 모드**: 상단 행 없이 작업 표시줄 높이(48px)의 막대만. `—` 버튼 또는 전역 단축키 **Ctrl+Alt+U**로 전환, 오른쪽 ↗ 버튼으로 복귀. 일반/미니 창의 위치·크기는 따로 기억합니다.
-- 테두리 없는 위젯 창이라 작업 표시줄에는 나타나지 않습니다.
+**PiP window**
+- 5-hour and weekly usage bars with reset times. Drag an empty area to move it, and resize with `◢` at the bottom right.
+- Top row: ⟳ refresh · update time · ⚙ settings (always on top, window color, opacity 30–100%) · — mini mode · ✕ hide (quit from the tray)
+- **Mini mode**: no top row, just bars at taskbar height (48px). Toggle with the `—` button or the global hotkey **Ctrl+Alt+U**, and return with the ↗ button on the right. The normal and mini windows remember their position and size separately.
+- It is a borderless widget window, so it does not appear on the taskbar.
 
-**공통**
-- 한 번에 하나만 실행됩니다. 5분마다 갱신하고, 요청 제한(429)을 받으면 최대 10분까지 조회 간격을 늘립니다. 조회에 성공한 뒤 5분 안에는 새로고침을 눌러도 Claude를 다시 조회하지 않습니다(429 예방).
-- 설정·마지막 값: `%LOCALAPPDATA%\Packages\do-gongil.SessionUsageWidget_<ID>\LocalCache\Roaming\UsageTray\` (MSIX가 `%APPDATA%` 쓰기를 이 위치로 돌림. 이전 Python 버전을 써서 `%APPDATA%\UsageTray`가 이미 있는 PC는 그 폴더를 씀). `config.json`의 `interval`은 300~86400초
-- **Claude Code 즉시 반영**(트레이 메뉴): Claude Code의 `statusLine`에 연결해, Claude Code를 쓰는 동안 응답마다 사용률을 바로 반영합니다(API 조회 없음). 값은 `~\.claude\claude-live.json`으로 받습니다. 기존 statusLine 명령(claude-hud 등)은 그대로 이어서 실행되고, 끄면 원래 명령으로 되돌립니다. `settings.json`을 바꿀 때마다 `settings.json.usagewidget.bak`으로 백업합니다.
+**Common**
+- Only one instance runs at a time. It refreshes every 5 minutes, and when rate-limited (429) it stretches the fetch interval up to 10 minutes. Within 5 minutes of a successful fetch, pressing refresh does not query Claude again (to avoid 429s).
+- Settings and last values: `%LOCALAPPDATA%\Packages\do-gongil.SessionUsageWidget_<ID>\LocalCache\Roaming\UsageTray\` (MSIX redirects `%APPDATA%` writes to this location. A PC that already has `%APPDATA%\UsageTray` from the earlier Python version uses that folder). `interval` in `config.json` is 300~86400 seconds
+- **Claude Code live sync** (tray menu, shown as "Claude Code 즉시 반영"): hooks into Claude Code's `statusLine` so that usage is updated on every response while you use Claude Code (no API fetch). Values arrive through `~\.claude\claude-live.json`. An existing statusLine command (claude-hud etc.) keeps running as before, and turning this off restores the original command. Every time `settings.json` is changed, it is backed up to `settings.json.usagewidget.bak`.
 
-## 설치
+## Installation
 
-**[Microsoft Store에서 받기](https://apps.microsoft.com/detail/9NN9GN3KMSWN)** — 설치·업데이트·제거 모두 Store에서 처리됩니다.
+**[Get it from the Microsoft Store](https://apps.microsoft.com/detail/9NN9GN3KMSWN)** — install, update and uninstall are all handled by the Store.
 
-- **Claude Code에 로그인되어 있어야 합니다**(`claude` 실행 → 로그인). 웹·데스크톱 앱만 쓰는 경우에도 Claude Code로 한 번 로그인하면 같은 계정의 사용률이 표시됩니다.
-- Store 앱을 제거하면 위 Store 설정 폴더와 "시작 시 실행" 등록도 함께 지워집니다. `~\.claude`, `~\.codex`는 그대로입니다. 즉시 반영을 쓰고 있었다면 제거 전에 트레이 메뉴에서 꺼 두세요(켜 둔 채 지우면 `~\.claude\settings.json`의 statusLine 명령과 `~\.claude\claude-live.json`이 남음). 이전 Python 버전이 만든 `%APPDATA%\UsageTray`도 남으므로 필요하면 직접 지웁니다.
+- **You must be logged in to Claude Code** (run `claude` → log in). Even if you only use the web or desktop app, logging in to Claude Code once shows the usage of the same account.
+- Uninstalling the Store app also removes the Store settings folder above and the "run at startup" registration. `~\.claude` and `~\.codex` are left as they are. If you were using live sync, turn it off from the tray menu before uninstalling (uninstalling with it on leaves the statusLine command in `~\.claude\settings.json` and `~\.claude\claude-live.json` behind). `%APPDATA%\UsageTray` created by the earlier Python version also remains, so delete it yourself if needed.
 
-## 아이콘을 항상 보이게 하기
+## Keeping the icon always visible
 
-새 트레이 아이콘은 기본적으로 `^` 숨김 영역에 들어갑니다.
-설정 → 개인 설정 → 작업 표시줄 → **기타 시스템 트레이 아이콘**에서 Session Usage Widget을 켜 주세요.
+New tray icons go into the `^` overflow area by default.
+Turn on Session Usage Widget under Settings → Personalization → Taskbar → **Other system tray icons**.
 
-## 동작 방식과 보안
+## How it works and security
 
-| 대상 | 방식 |
+| Target | Method |
 |---|---|
-| Claude | `%USERPROFILE%\.claude\.credentials.json`의 OAuth 토큰으로 `https://api.anthropic.com/api/oauth/usage`를 조회. 즉시 반영을 켜면 Claude Code가 statusLine에 넘기는 `rate_limits`를 `%USERPROFILE%\.claude\claude-live.json`으로 받아 먼저 사용 |
-| Codex | `%CODEX_HOME%` 또는 `%USERPROFILE%\.codex\sessions`의 최신 jsonl에서 `rate_limits`를 읽음 (네트워크 안 씀) |
+| Claude | Queries `https://api.anthropic.com/api/oauth/usage` with the OAuth token in `%USERPROFILE%\.claude\.credentials.json`. With live sync on, the `rate_limits` that Claude Code passes to statusLine are received through `%USERPROFILE%\.claude\claude-live.json` and used first |
+| Codex | Reads `rate_limits` from the latest jsonl in `%CODEX_HOME%` or `%USERPROFILE%\.codex\sessions` (no network use) |
 
-- **사용자 본인의 PC 로그인 정보**를 사용합니다. 저장소에는 어떤 인증 정보도 들어 있지 않습니다.
-- 토큰은 **읽기만** 하며 저장하거나 기록하지 않고, `api.anthropic.com` 외의 곳으로 보내지 않습니다(리다이렉트도 따라가지 않음). 토큰 갱신은 Claude Code에 맡깁니다.
-- 사용률 조회는 모델을 호출하지 않으므로 사용량을 소모하지 않습니다.
+- It uses **the login information on your own PC**. The repository contains no credentials of any kind.
+- The token is **only read**; it is never stored or logged, and it is not sent anywhere other than `api.anthropic.com` (redirects are not followed either). Token refresh is left to Claude Code.
+- Fetching usage does not call a model, so it consumes no usage.
 
-## 한계
+## Limitations
 
-- `/api/oauth/usage`는 **공식 문서에 없는 엔드포인트**라 예고 없이 바뀔 수 있습니다. 응답에서 사용률을 하나도 읽지 못하면 "응답 형식 변경"으로 표시하고 직전 값을 회색으로 유지합니다.
-- 토큰이 만료되면 "토큰 만료"로 표시됩니다. Claude Code를 한 번 실행하면 다시 정상으로 돌아옵니다.
-- Codex 값은 **Codex를 마지막으로 사용한 시점** 기준입니다.
-- API 키(Console 과금) 사용자에게는 5시간·주간 한도가 없어 표시할 값이 없습니다.
-- 이 도구는 Anthropic·OpenAI와 무관한 비공식 도구입니다.
+- `/api/oauth/usage` is **an endpoint that is not in the official documentation**, so it may change without notice. If no usage value can be read from the response, the app shows "응답 형식 변경" (response format changed) and keeps the previous value in gray.
+- When the token expires, the app shows "토큰 만료" (token expired). Running Claude Code once brings it back to normal.
+- Codex values are as of **the last time Codex was used**.
+- API key (Console billing) users have no 5-hour or weekly limits, so there is nothing to show.
+- This is an unofficial tool with no affiliation with Anthropic or OpenAI.
 
-## 테스트
+## Tests
 
 ```
 dotnet test UsageWidget.Tests
